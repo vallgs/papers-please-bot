@@ -107,7 +107,9 @@ class VaxCert(Document):
         vaccines = []
 
         for i in range(VaxCert.N_VACCINES):
-            vax = Vaccine(self.docImg.crop(VaxCert.LAYOUT[f"vax-{i}"]))
+            box  = VaxCert.LAYOUT[f"vax-{i}"]
+            offs = getattr(self, "_BaseDocument__tableOffs", (0, 0))
+            vax  = Vaccine(self.docImg.crop(box), (offs[0] + box[0], offs[1] + box[1]))  # corrige un oubli d'origine
             if vax.empty(): break
             vaccines.append(vax)
 

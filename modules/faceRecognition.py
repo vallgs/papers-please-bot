@@ -289,6 +289,7 @@ class Face:
 
                 fixed = Face.cropHighest(img, Face.ORIGINAL_FG_COLOR, Face.ID_WANTED_CROP_AMT) 
 
+        if type_ not in Face.TABLES: return None  # tables des photos pas encore fournies (TODO d'origine)
         face = Face.TABLES[type_].get(md5(fixed.tobytes()).digest())
 
         if face is None:

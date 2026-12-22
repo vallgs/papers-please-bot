@@ -2,3 +2,8 @@ debug.log*
 *__pycache__*
 *.pyd
 settings.json
+
+# Mac
+.venv/
+mac/captures/
+mac/backup_saves_*/

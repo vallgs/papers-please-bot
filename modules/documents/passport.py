@@ -1,3 +1,4 @@
+import platform
 from PIL    import Image
 from enum   import Enum
 from typing import Type, ClassVar, TYPE_CHECKING
@@ -17,6 +18,13 @@ logger = logging.getLogger('tas.' + __name__)
 
 if TYPE_CHECKING:
     from tas import TAS
+
+
+def sameGlyph(ref, got) -> bool:
+    """Égalité exacte ; sur Mac (jeu 1.4, teintes du papier décalées de ±1), à 2 près par canal."""
+    ref = np.asarray(ref); got = np.asarray(got)
+    if platform.system() != "Darwin" or ref.shape != got.shape: return np.array_equal(ref, got)
+    return bool((np.abs(ref.astype(int) - got.astype(int)) <= 2).all())
 
 class City(Enum):
     (
@@ -134,9 +142,9 @@ class Passport(BaseDocument):
     def sex(self) -> Sex:
         if self.__obristan:
             # i could wait around for a F marked passport from obristan but whatever, this works
-            return Sex(not np.array_equal(Passport.TAS.SEX_M_OBRISTAN, np.asarray(self.docImg.crop(self.type_.layout.sex))))
+            return Sex(not sameGlyph(Passport.TAS.SEX_M_OBRISTAN, np.asarray(self.docImg.crop(self.type_.layout.sex))))
         else:
-            return Sex(np.array_equal(Passport.TAS.SEX_F_GENERIC,  np.asarray(self.docImg.crop(self.type_.layout.sex))))
+            return Sex(sameGlyph(Passport.TAS.SEX_F_GENERIC, np.asarray(self.docImg.crop(self.type_.layout.sex))))
     
     # check note in faceRecognition.py
     @Document.field

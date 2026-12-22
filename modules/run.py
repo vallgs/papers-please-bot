@@ -1,6 +1,7 @@
 from abc    import ABC, abstractmethod
 from typing import TYPE_CHECKING
-import time, pyautogui as pg, numpy as np
+import time, platform, logging, pyautogui as pg, numpy as np
+logger = logging.getLogger("tas.tas")
 
 from modules.constants.delays import *
 from modules.constants.screen import *
@@ -191,7 +192,7 @@ class Run(ABC):
 
             return False
         
-        if self.arstotzkanIDConfiscateCheck() and not self.tas.doConfiscate:
+        if self.arstotzkanIDConfiscateCheck(doc) and not self.tas.doConfiscate:
             self.tas.skipReason = True
             return True
         
@@ -880,6 +881,11 @@ class Run(ABC):
                 return False
             
         # point out there's no polio vax
+        if platform.system() == "Darwin":
+            # Mac / 1.4 : le livre de règles ne s'ouvre pas à la bonne page -> on refuse sans citer la règle
+            logger.info("certificat sans vaccin polio : refus direct (sans passer par le livre de règles)")
+            self.tas.moveTo(PAPER_SCAN_POS)
+            return True
         self.tas.moveTo(PAPER_SCAN_POS)
         self.tas.dragTo(RIGHT_SCAN_SLOT)
 

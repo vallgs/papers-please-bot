@@ -1,0 +1,8 @@
+pillow
+pyautogui
+numpy
+opencv-python
+deskew
+scikit-image
+python-dateutil
+pyobjc-framework-ScreenCaptureKit==13.1

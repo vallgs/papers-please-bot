@@ -1,3 +1,4 @@
+import platform
 from abc    import ABC
 from PIL    import Image
 from typing import Self, Type, ClassVar, Callable, TypeVar, Generic, TYPE_CHECKING
@@ -32,7 +33,12 @@ class BaseDocument(ABC):
     
     @staticmethod
     def __sealFilter(sealArea: np.ndarray, background: Image.Image, whiteBg: Image.Image) -> np.ndarray:
-        diff = bgFilter(np.asarray(background), sealArea)
+        if platform.system() == "Darwin":
+            # 1.4 : couleurs décalées de quelques unités ; fond reconnu à 4 près
+            diff = sealArea.copy()
+            diff[(np.abs(sealArea.astype(int) - np.asarray(background).astype(int)[..., :sealArea.shape[-1]]) <= 4).all(axis = -1)] = [0, 0, 0]
+        else:
+            diff = bgFilter(np.asarray(background), sealArea)
     
         if whiteBg is None:
             whiteBg = background.copy()
@@ -43,7 +49,10 @@ class BaseDocument(ABC):
     
     @staticmethod
     def checkNoSeal(sealArea: np.ndarray, background: Image.Image, seal: Image.Image, whiteBg: Image.Image | None = None) -> bool:
-        return pg.locate(seal, Image.fromarray(BaseDocument.__sealFilter(sealArea, background, whiteBg))) is None
+        filtered = Image.fromarray(BaseDocument.__sealFilter(sealArea, background, whiteBg))
+        if platform.system() == "Darwin":
+            return pg.locate(seal, filtered, confidence = 0.8) is None
+        return pg.locate(seal, filtered) is None
     
     @staticmethod
     def sealPos(sealArea: np.ndarray, background: Image.Image, whiteBg: Image.Image | None = None) -> tuple[int, int]:

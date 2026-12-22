@@ -1,6 +1,8 @@
 from modules.run import Run
+from modules.faceRecognition import Face
+from modules.documentStack   import TASException
 from enum        import Enum
-import time, numpy as np
+import time, platform, numpy as np
 
 from modules.constants.screen import *
 from modules.constants.delays import *
@@ -210,7 +212,10 @@ class AllEndings(Run):
 
     def setupFastChecks(self):
         self.tas.doConfiscate     = False
-        self.tas.allowWrongWeight = True
+        # Mac / 1.4 : le bot est plus lent, il traite moins d'entrants par jour ; les pénalités pour
+        # poids faux (« possible smuggler admitted ») suffisaient à finir le jour 13 dans le rouge
+        # (arrestation pour dette). On garde donc la vérification du poids.
+        self.tas.allowWrongWeight = platform.system() != "Darwin"
         self.tas.newData          = False
 
     def day9(self):
@@ -265,7 +270,17 @@ class AllEndings(Run):
         self.tas.daySetup()
 
         # supervisor (just wait, basically)
-        self.tas.waitForGiveAreaChange(sleep = False)
+        if platform.system() == "Darwin":
+            # 1.4 : le superviseur pose un cadre qu'il faut accrocher au mur ; il peut déjà avoir été
+            # accroché par nextPartial, auquel cas attendre un changement du comptoir bloquerait
+            start = time.time()
+            while time.time() - start < 45 and not self.tas.macHangPlaque(): time.sleep(0.5)
+            # puis attendre que le superviseur soit reparti, sinon il serait pris pour le premier entrant
+            start = time.time()
+            while time.time() - start < 30 and Face.getPalette(self.tas.getScreen().crop(PERSON_AREA)) is not None:
+                time.sleep(0.5)
+        else:
+            self.tas.waitForGiveAreaChange(sleep = False)
 
         self.tas.day8Check()
         self.tas.day8Check()
@@ -343,6 +358,17 @@ class AllEndings(Run):
         self.tas.moveTo(PAPER_SCAN_POS)
         self.tas.dragTo(PAPER_POS)
         self.tas.giveAllGiveAreaDocs(before)
+        if platform.system() == "Darwin":
+            # Vonel ne reprend rien tant qu'il parle : on insiste (sinon il reste là et bloque la journée)
+            end = time.time() + 90
+            def left():
+                self.tas.moveTo(MAC_NEUTRAL_POS); time.sleep(0.2)
+                now = np.asarray(self.tas.getScreen().crop(GIVE_AREA)).astype(int)
+                return (np.abs(now - before.astype(int)).max(axis = -1) > 12).sum() >= 300
+            while left():
+                if time.time() > end: raise RuntimeError("jour 12 : Vonel ne reprend pas ses affaires")
+                time.sleep(1)
+                self.tas.giveAllGiveAreaDocs(before, delay = True)
 
         self.tas.multiDocAction(False)
         self.tas.multiDocAction(False)
@@ -552,14 +578,24 @@ class AllEndings(Run):
     def day20(self, *, banner, poison4):
         self.tas.daySetup()
 
-        if banner:
+        if banner and not getattr(self.tas, "macPennantOnWall", False):
             # put arskickers pennant on wall
             self.tas.openShutter()
             self.tas.moveTo((550, 260))
             self.tas.dragTo(PERSON_POS)
 
-        # supervisor (just wait, basically)
-        self.tas.waitForGiveAreaChange(sleep = False)
+        if platform.system() == "Darwin":
+            # 1.4 : le volet doit être ouvert même si le fanion est déjà au mur ; le superviseur pose un
+            # cadre à accrocher, puis repart (comme au jour 10)
+            self.tas.openShutter()
+            start = time.time()
+            while time.time() - start < 45 and not self.tas.macHangPlaque(): time.sleep(0.5)
+            start = time.time()
+            while time.time() - start < 30 and Face.getPalette(self.tas.getScreen().crop(PERSON_AREA)) is not None:
+                time.sleep(0.5)
+        else:
+            # supervisor (just wait, basically)
+            self.tas.waitForGiveAreaChange(sleep = False)
 
         self.tas.multiDocAction(True)
 
@@ -610,8 +646,11 @@ class AllEndings(Run):
         self.tas.next()
         self.tas.getTranqGun()
 
-        for pos in self.tas.detectPeople(GUARDS_AREA, tranq = True):
-            self.tas.click(offsetPoint(pos, (-5, 0)))
+        if platform.system() == "Darwin":
+            self.tas.macShootRunners((420, GUARDS_AREA[1], GUARDS_AREA[2], GUARDS_AREA[3]), shots = 3)
+        else:
+            for pos in self.tas.detectPeople(GUARDS_AREA, tranq = True):
+                self.tas.click(offsetPoint(pos, (-5, 0)))
 
         self.tas.waitForSleepButton()
         self.tas.dayEnd()
@@ -621,7 +660,14 @@ class AllEndings(Run):
 
         # prepare pennant
         if pennantOnWall:
-            self.tas.prepareItem(PERSON_POS)
+            # Mac / 1.4 : le fanion a été accroché par le bot en MAC_WALL_POS
+            if platform.system() == "Darwin":
+                # 1.4 : le volet est fermé en début de journée et cache le fanion : on l'ouvre d'abord
+                self.tas.openShutter()
+                time.sleep(1.5)
+                self.tas.macTakePennantFromWall(SLOTS[-1])
+            else:
+                self.tas.prepareItem(PERSON_POS)
         else:
             self.tas.prepareItem((530, 265))
 
@@ -746,9 +792,12 @@ class AllEndings(Run):
         self.tas.next()
         self.tas.getTranqGun()
         # shoot attackers
-        self.tas.click((470, 125))
-        self.tas.click((705, 145))
-        self.tas.click((620, 195))
+        if platform.system() == "Darwin":
+            self.tas.macShootRunners((420, GUARDS_AREA[1], GUARDS_AREA[2], GUARDS_AREA[3]), shots = 3)
+        else:
+            self.tas.click((470, 125))
+            self.tas.click((705, 145))
+            self.tas.click((620, 195))
 
         self.tas.waitForSleepButton()
 
@@ -777,10 +826,13 @@ class AllEndings(Run):
         self.tas.nextPartial()
         if ezic:
             # open passport drawer
-            self.tas.click(PASSPORT_CONFISCATE_POS)
-            time.sleep(PASSPORT_DRAWER_OPEN_TIME)
+            if platform.system() == "Darwin":
+                self.tas.moveTo(self.tas.macOpenDrawerFor(self.tas.PASSPORT_KORDON_KALLO))
+            else:
+                self.tas.click(PASSPORT_CONFISCATE_POS)
+                time.sleep(PASSPORT_DRAWER_OPEN_TIME)
+                self.tas.moveTo(self.tas.waitFor(self.tas.PASSPORT_KORDON_KALLO))
             # give passport to ezic agent
-            self.tas.moveTo(self.tas.waitFor(self.tas.PASSPORT_KORDON_KALLO))
             self.tas.dragToWithGive(PERSON_PASSPORT_POS)
             # wait for them to give it back
             self.tas.waitForGiveAreaChange(sleep = False)
@@ -851,12 +903,15 @@ class AllEndings(Run):
         # jorji
         self.tas.multiDocAction(True)
         # wait for him to give passport
-        self.tas.waitForGiveAreaChange()
-        # give him back flier
-        self.tas.moveTo(PAPER_POS)
-        self.tas.dragToWithGive(PERSON_PASSPORT_POS)
-        # close drawer
-        self.tas.click(PASSPORT_CONFISCATE_POS)
+        if platform.system() != "Darwin": self.tas.waitForGiveAreaChange()  # Mac : géré par macJorjiDay29
+        if platform.system() == "Darwin":
+            self.tas.macJorjiDay29()  # range le prospectus, rend passeport et papiers, referme le tiroir
+        else:
+            # give him back flier
+            self.tas.moveTo(PAPER_POS)
+            self.tas.dragToWithGive(PERSON_PASSPORT_POS)
+            # close drawer
+            self.tas.click(PASSPORT_CONFISCATE_POS)
 
         self.tas.day27Check()
         self.tas.day27Check()
@@ -882,8 +937,17 @@ class AllEndings(Run):
         if familyPic:
             # put family picture on wall
             self.tas.openShutter()
+            if platform.system() == "Darwin":
+                self.tas.macEnsureShutterOpen()
+                before = np.asarray(self.tas.getScreen().crop((450, 200, 650, 340))).astype(int)
             self.tas.moveTo((550, 270))
             self.tas.dragTo(PERSON_POS)
+            if platform.system() == "Darwin":
+                time.sleep(1)
+                after = np.asarray(self.tas.getScreen().crop((450, 200, 650, 340))).astype(int)
+                if np.abs(after - before).mean() < 3:
+                    self.tas.getScreen().save("mac/captures/tas_test/day30_photo.png")
+                    raise TASException("jour 30 : la photo de famille n'a pas bougé (position PC ?)")
             return
 
         # supervisor (just wait)
@@ -899,8 +963,12 @@ class AllEndings(Run):
 
             self.tas.next()
             # close drawer
-            self.tas.click(PASSPORT_CONFISCATE_POS)
-            time.sleep(PASSPORT_DRAWER_CLOSE_TIME)
+            if platform.system() == "Darwin":
+                # Mac : le tiroir s'ouvre avec un temps de retard (Simon Wens laisse son passeport)
+                self.tas.macCloseDrawerIfOpen(wait = 12)
+            else:
+                self.tas.click(PASSPORT_CONFISCATE_POS)
+                time.sleep(PASSPORT_DRAWER_CLOSE_TIME)
             self.tas.day27Check(nextCheck = False)
         else:
             self.tas.knownCriminal(self.tas.day27Check)
@@ -945,9 +1013,19 @@ class AllEndings(Run):
         self.tas.next()
         if shootMode != Day31ShootMode.NO:
             self.tas.getTranqGun()
-            self.tas.click((685, 195)) # shoot bottom attacker
+            if platform.system() == "Darwin" and shootMode == Day31ShootMode.SAVE_WALL:
+                # Mac : comme le TAS PC, d'abord l'assaillant du bas à la sortie du camion, puis celui du haut
+                # qui va poser la bombe ; mais en visant les cibles qui bougent (positions fixes = raté → fin 19)
+                self.tas.macShootTruckAttackers()
+            elif platform.system() == "Darwin" and shootMode == Day31ShootMode.YES:
+                # Mac : seulement l'assaillant du bas (qui tuerait l'inspecteur) ; celui du haut fait sauter le mur
+                self.tas.macShootTruckAttackers(targets = 1)
+            else:
+                self.tas.click((685, 195)) # shoot bottom attacker
 
         match shootMode:
+            case Day31ShootMode.SAVE_WALL | Day31ShootMode.YES if platform.system() == "Darwin":
+                pass
             case Day31ShootMode.SAVE_WALL:
                 # shoot other attacker (two shots to be safe)
                 self.tas.click((570, 95))

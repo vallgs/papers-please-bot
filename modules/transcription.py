@@ -1,7 +1,7 @@
 from PIL    import Image
 from enum   import Enum
 from typing import Type, ClassVar, TYPE_CHECKING
-import os, pyautogui as pg, numpy as np
+import os, re, difflib, time, platform, pyautogui as pg, numpy as np
 
 from modules.constants.screen   import *
 from modules.constants.other    import *
@@ -125,6 +125,11 @@ class Transcription:
         while True:
             img = bgFilter(before, np.asarray(self.__tas.getScreen().crop(TABLE_AREA)))
             ys, xs = np.where((img != (0, 0, 0)).all(axis = -1))
+            if not pages and (len(xs) == 0 or max(xs) - min(xs) < Transcription.NEXT.size[0] * 2
+                              or max(ys) - min(ys) < Transcription.NEXT.size[1] * 4):
+                # transcription pas encore imprimée (plus lente en 1.4) : on réessaiera
+                time.sleep(0.3)
+                return None
             self.__tableOffs = (min(xs), min(ys))
             fullPage = Image.fromarray(img).crop(self.__tableOffs + (max(xs) + 1, max(ys) + 1))
 
@@ -140,7 +145,49 @@ class Transcription:
         self.__putBack()
         return pages
 
+    def __macTextBoxes(self, pages: list[Image.Image]) -> list[Message]:
+        """Découpage du jeu 1.4 : la bulle sombre des questions ne couvre que la largeur du texte.
+        Bulle de l'inspecteur = lignes dont le bord gauche est sombre (texte 4 px sous le haut) ;
+        réponse de l'entrant = lignes de 14 px espacées de 18, à partir de 8 px sous la bulle précédente."""
+        text = np.asarray(TRANSCRIPTION_TEXT_COLOR)
+        lineH, step = TRANSCRIPTION_TEXT_Y_SIZE, TRANSCRIPTION_TEXT_Y_SIZE + TRANSCRIPTION_LINE_OFFSET
+        boxes = []
+        for pageN, page in enumerate(pages):
+            a = np.asarray(page).astype(int); H = a.shape[0]
+            isBubble = lambda y: y < H and np.abs(a[y, 0] - text).max() <= TEXT_RECOGNITION_TOLERANCE
+            hasText  = lambda y0, y1: y0 < H and (np.abs(a[y0:min(y1, H)] - text).max(axis = -1) <= TEXT_RECOGNITION_TOLERANCE).any()
+
+            def add(who, y0, y1):
+                cropBox = (0, y0, page.size[0], y1)
+                textBox = page.crop(cropBox)
+                boxes.append(Message(
+                    who, textBox.crop((TRANSCRIPTION_TEXTBOX_TEXT_OFFSET[0], 0) + textBox.size),
+                    MessageLoc(pageN, offsetBox(offsetBox(cropBox, TRANSCRIPTION_PAGE_TEXT_AREA[:2]), self.__tableOffs))
+                ))
+
+            y, afterBubble = 0, None
+            while y < H:
+                if isBubble(y):
+                    y1 = y
+                    while isBubble(y1): y1 += 1
+                    top = y + TRANSCRIPTION_TEXTBOX_TEXT_OFFSET[1]
+                    if y1 - top >= lineH: add(Who.INSPECTOR, top, y1)
+                    y, afterBubble = y1, y1
+                    continue
+                if not hasText(y, y + 1):
+                    y += 1; continue
+                top = afterBubble + 8 if afterBubble is not None and afterBubble + 8 <= y else y
+                end = top + lineH
+                while end + TRANSCRIPTION_LINE_OFFSET + lineH <= H and not isBubble(end + TRANSCRIPTION_LINE_OFFSET) \
+                        and hasText(end + TRANSCRIPTION_LINE_OFFSET, end + TRANSCRIPTION_LINE_OFFSET + lineH):
+                    end += step
+                if end > H: break
+                add(Who.ENTRANT, top, end)
+                y, afterBubble = end, None
+        return boxes
+
     def __getTextBoxes(self, pages: list[Image.Image]) -> list[Message]:
+        if platform.system() == "Darwin": return self.__macTextBoxes(pages)
         boxes = []
         for pageN, page in enumerate(pages):
             yStart = TRANSCRIPTION_TEXTBOX_TEXT_OFFSET[1]
@@ -234,6 +281,15 @@ class Transcription:
                     self.__detainable.status = detainable
                     continue
             else:
+                if platform.system() == "Darwin" and message.message.startswith("Yes I know. I just told you"):
+                    # 1.4 : entrant scénarisé sans permis (« la frontière va fermer ») ; la réplique
+                    # « You have no access permit. » est fondue dans sa longue réponse : c'est un refus.
+                    for value in self.__missingDocs.values():
+                        if value.status is None: value.status = False
+                    if self.__detainable.status is None: self.__detainable.status = False
+                    missingDoc = None
+                    continue
+
                 if message.message in NO_PURPOSE_SCRIPTED_ENTRANT_PHRASES:
                     getPurpose  = False
                     getDuration = False
@@ -242,6 +298,8 @@ class Transcription:
                     self.__duration.status = NO_PURPOSE_SCRIPTED_ENTRANT_PHRASES[message.message][1]
                     continue
 
+                if platform.system() == "Darwin" and (getPurpose or getDuration):
+                    logger.info(f"transcription : {'objet' if getPurpose else 'durée'} -> {message.message!r}")
                 if getPurpose:
                     getPurpose = False
                     if message.message in PURPOSES:
@@ -267,6 +325,14 @@ class Transcription:
                     for stay in RANDOM_STAY:
                         if message.message.startswith(stay):
                             shifted = message.message[len(stay) + 1:]
+                            if shifted not in STAY_DURATIONS and platform.system() == "Darwin":
+                                # 1.4 : la lecture ajoute parfois un point ou un espace parasite
+                                # (« just 2 days. . ») : on nettoie, puis on prend la durée la plus proche
+                                clean = re.sub(r"[\s.]+$", "", shifted) + "."
+                                close = difflib.get_close_matches(clean, list(STAY_DURATIONS), n = 1, cutoff = 0.85)
+                                if close:
+                                    logger.info(f"transcription : durée '{shifted}' lue comme '{close[0]}'")
+                                    shifted = close[0]
                             if shifted in STAY_DURATIONS:
                                 self.__duration.status = STAY_DURATIONS[shifted]
                                 break
@@ -345,7 +411,14 @@ class Transcription:
     def getDetainable(self) -> bool | None:
         return self.__getField(self.__detainable)
     
-    def waitFor(self, fn):
+    def waitFor(self, fn, timeout: float | None = None):
+        # Mac / 1.4 : une réplique mal découpée (ex. « You have no access permit. » fondue dans la réponse
+        # précédente) faisait attendre sans fin ; avec un délai, on rend None et l'appelant décide.
+        if timeout is None and platform.system() == "Darwin": timeout = 30  # filet de sécurité général
+        start = time.time()
         while True:
             res = fn()
             if res is not None: return res
+            if timeout is not None and time.time() - start > timeout:
+                logger.warning("transcription : réponse attendue non lue à temps, on continue sans")
+                return None

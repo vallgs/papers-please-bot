@@ -18,6 +18,8 @@ class DocumentStack:
         self.__tas    = tas
 
     def reset(self):
+        # gardé pour retrouver un passeport oublié sur la table après coup (tas.macStampForgottenPassport)
+        if self.passport is not None: self.__tas.macLastPassport = self.passport
         self.__array.clear()
         self.__map.clear()
         self.passport = None

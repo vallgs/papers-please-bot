@@ -223,6 +223,7 @@ CLOCK_POS = (30, 630)
 
 SHUTTER_LEVER = (335, 270)
 PASSPORT_CONFISCATE_POS = (470, 665)
+MAC_DRAWER_CLICK_POS = (470, 657)  # Mac : y=665 tombe dans la zone de redimensionnement de la fenêtre
 
 PERSON_AREA = (8, 237, 363, 445)
 DRAG_TO_WITH_GIVE_AMPLITUDE = (
@@ -236,3 +237,23 @@ GUARDS_AREA    = (600, 61, 940, 236)
 
 CLOSE_BUTTON_OFFSET = (1094, 51)
 WINDOW_SIZE = (1156, 680)
+# Mac : zone où chercher le bouton "Walk to work" (assets/mac/walkToWork.png) à la fin de l'intro
+WALK_TO_WORK_AREA = (440, 590, 720, 670)
+
+# 1.4 : la bulle "NEXT!" de l'annonceur est décalée et de couleur un peu différente.
+# Attention : "Arstotzka welcomes you" (annonce après une approbation) n'est PAS un appel.
+NEXT_BUBBLE_SEARCH_AREA = (310, 100, 400, 160)  # zone où chercher assets/mac/nextBubble.png
+
+# Mac / 1.4 : coin de la table où poser un petit objet qui n'est pas un document (cadeau de Jorji…)
+MAC_ASIDE_POS = (420, 650)
+MAC_MONEY_POS = (800, 650)  # billets (pots-de-vin) laissés sur la table
+
+# Mac / 1.4 : le pointeur de souris apparaît sur les captures ; endroit neutre où le garer avant
+# de comparer deux captures (vue de la frontière, loin du comptoir et de la table)
+MAC_NEUTRAL_POS = (600, 120)
+
+# Mac / 1.4 : où déposer un cadre pour l'accrocher au mur de la cabine (au-dessus du comptoir)
+MAC_WALL_POS = (180, 330)
+
+# Mac / 1.4 : où ranger le fanion Arskickers (endroit d'où AllEndings.day20 le prend pour l'accrocher)
+MAC_PENNANT_POS = (550, 260)
