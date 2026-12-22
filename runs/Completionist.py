@@ -9,7 +9,7 @@ concerné par un jeton, repéré par son numéro de passage. Conditions tirées 
     Arstotzka       jours 12 à 16           donner une carte de Messof à 4 ingénieurs, puis le revoir
     Republia        jours 21 à 23           garder la montre, la rendre, puis rendre l'argent
     Kolechia        jour 25, 5e et 7e       garder le mot d'amour, le donner au 7e
-    United Fed.     jours 29 et 30          prendre le passeport de Wens, le prêter au père, le reprendre
+    United Fed.     jours 29 et 30          prendre le passeport de Wens, le donner au père, l'approuver, rendre la photo
     Worker's Best   soirs, dès le jour 12   prendre chaque « MOVE TO CLASS » : 7, puis 6, puis 5
 
 Chaque soir, le bilan montre un cercle par jeton : si le jeton du jour n'y est pas, le run s'arrête
